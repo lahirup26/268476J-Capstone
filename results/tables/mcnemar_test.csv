@@ -1,0 +1,5 @@
+,subset,model_a,model_b,both_correct,only_a_correct,only_b_correct,both_wrong,p_value,significant_5pct
+0,all test rows,LR (0.5),RF (SMOTE) (0.5),56694,1,25,26,8.05e-07,True
+1,fraud only,LR (0.5),RF (SMOTE) (0.5),55,0,17,23,1.53e-05,True
+2,all test rows,LR (best F1),RF (SMOTE) (0.5),56706,1,13,26,0.00183,True
+3,fraud only,LR (best F1),RF (SMOTE) (0.5),69,0,3,23,0.25,False
