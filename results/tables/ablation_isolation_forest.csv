@@ -1,0 +1,4 @@
+,n_features,val_pr_auc
+all,40,0.1635
+V1-V28 + Amount,29,0.1548
+V1-V28 only,28,0.1833

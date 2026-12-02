@@ -36,6 +36,7 @@ def make_random_forest(
     class_weight: str | None = None,
     smote: bool = False,
     n_estimators: int = 300,
+    smote_ratio: float = SMOTE_RATIO,
 ) -> Pipeline:
     """Random Forest, optionally with class weights and/or SMOTE.
 
@@ -45,7 +46,7 @@ def make_random_forest(
     """
     steps = [("prep", make_preprocessor(columns))]
     if smote:
-        steps.append(("smote", SMOTE(sampling_strategy=SMOTE_RATIO,
+        steps.append(("smote", SMOTE(sampling_strategy=smote_ratio,
                                      random_state=config.RANDOM_STATE)))
     steps.append(("model", RandomForestClassifier(
         n_estimators=n_estimators,
