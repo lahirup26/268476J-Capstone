@@ -1,0 +1,5 @@
+group,count,median_Amount,median_hour,median_V14,median_V17,median_V12,median_V10,median_V4,median_tx_count_600s,median_amount_ratio_3600s,median_score,share_night,share_amount_under_10
+caught fraud,240,11.19,11.0,-7.34,-6.683,-6.371,-5.071,4.612,1282.5,0.126,0.969,0.258,0.492
+missed fraud,44,21.03,13.5,-0.994,0.694,-0.476,-0.14,1.826,1269.0,0.236,0.03,0.159,0.432
+false alarm,76,6.925,11.0,-4.033,-3.551,-2.646,-2.291,3.583,1153.0,0.071,0.444,0.237,0.5
+normal,169875,22.06,14.0,0.051,-0.066,0.14,-0.091,-0.025,1321.0,0.254,0.0,0.071,0.341
