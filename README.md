@@ -45,7 +45,15 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Run the steps in this order:
+To run everything in one go (about 40 minutes, see the timing table below):
+
+```
+python scripts/run_all.py            # all steps
+python scripts/run_all.py --quick    # skip the ablation study
+python scripts/run_all.py --from 8   # start at step 8 if the models are already trained
+```
+
+Or run the steps one at a time, in this order:
 
 | Step | Command | What it does | Time* |
 |---|---|---|---|
@@ -53,12 +61,19 @@ Run the steps in this order:
 | 2 | `python scripts/prepare_data.py` | remove duplicates, add features, stratified 60/20/20 split | < 1 min |
 | 3 | `notebooks/01_eda.ipynb` | exploratory data analysis (training split only) | < 1 min |
 | 4 | `python scripts/train_baseline.py` | Logistic Regression, with and without class weights | < 1 min |
-| 5 | `python scripts/train_random_forest.py` | Random Forest: no balancing, class weights, SMOTE | ~13 min |
+| 5 | `python scripts/train_random_forest.py` | Random Forest: no balancing, class weights, SMOTE | ~11 min |
 | 6 | `python scripts/train_isolation_forest.py` | Isolation Forest (unsupervised) | < 1 min |
 | 7 | `python scripts/tune_threshold.py` | choose thresholds on validation, final test evaluation | < 1 min |
-| 8 | `python scripts/score.py --sample fraud --n 5` | scoring demo | seconds |
+| 8 | `python scripts/mcnemar.py` | McNemar's test, LR vs RF on the test split | < 1 min |
+| 9 | `python scripts/ablation.py` | feature sets, SMOTE ratio, Isolation Forest inputs | ~25 min |
+| 10 | `python scripts/cv_threshold.py` | thresholds from CV predictions and a cost matrix | ~4 min |
+| 11 | `python scripts/feature_importance.py` | impurity, permutation importance, LR coefficients | ~1 min |
+| 12 | `python scripts/error_analysis.py` | which frauds are missed and why | < 1 min |
+| 13 | `python scripts/score.py --sample fraud --n 5` | scoring demo | seconds |
 
 \*on the hardware above. Tables are saved to `results/tables/`, figures to `results/figures/`.
+Step 10 caches its CV predictions in `models/oof_scores.joblib`; step 12 uses that file.
+Delete it (or use `run_all.py --fresh`) to recompute.
 
 ## Method summary
 
@@ -72,9 +87,11 @@ Run the steps in this order:
 - **Evaluation:** 5-fold stratified CV on the training split, PR-AUC, precision, recall, F1.
   Thresholds are chosen on validation; the test split is used once for the final numbers.
 
-## Results so far
+## Results
 
-Test split (95 fraud, 56,746 transactions), thresholds fixed on validation:
+### Final test results (thresholds fixed on validation)
+
+Test split (95 fraud, 56,746 transactions):
 
 | Model | PR-AUC | Precision | Recall | F1 | Fraud caught | False alarms |
 |---|---|---|---|---|---|---|
@@ -87,22 +104,80 @@ Random guessing gives PR-AUC 0.0017. Full tables are in `results/tables/`.
 
 ![PR curves on the test split](results/figures/final_test_pr_curves.png)
 
-Main points so far:
+### Is RF really better than LR? (McNemar's test)
 
-- Random Forest with SMOTE is clearly better than the Logistic Regression baseline (H1).
-- Class weights move the threshold but do not improve the ranking (PR-AUC); for LR they raise
-  recall to 0.90 but cause 1,536 false alarms on validation (H2 is only partly supported).
-- Isolation Forest finds some fraud without labels but is far behind the supervised models (H3).
-- Thresholds tuned on the 94 validation frauds did not transfer well to the test set, so recall
-  on test (0.71-0.76) is below the 0.80 target.
+Exact McNemar test on the test split (`mcnemar_test.csv`):
 
-## Next steps (Milestone 3)
+| Comparison | All rows p | Fraud only p |
+|---|---|---|
+| LR (0.5) vs RF + SMOTE (0.5) | 8.1e-07 | 1.5e-05 |
+| LR (best F1) vs RF + SMOTE (0.5) | 0.0018 | 0.25 (3 vs 0) |
 
-- McNemar's test for the LR vs RF difference
-- Ablation: with/without engineered features, and none / class weights / SMOTE
-- Thresholds from cross-validated predictions and an explicit cost matrix
-- Feature importance and error analysis of missed fraud
-- Final report and reproducibility checklist
+RF is significantly better than LR at the default threshold. Once LR's threshold is tuned the
+gap on fraud cases shrinks to 3 transactions, which is not significant; most of RF's advantage
+there comes from fewer false alarms.
+
+### Ablation (5-fold CV PR-AUC on the training split)
+
+| Feature set | LR | RF + SMOTE |
+|---|---|---|
+| base (V1-V28, Time, Amount) | 0.732 | 0.840 |
+| + hour features | 0.734 | 0.842 |
+| + rolling features | 0.731 | 0.834 |
+| all (used in the models) | 0.735 | 0.843 |
+
+The engineered features change PR-AUC by less than 0.01, well inside the fold standard
+deviation (about 0.06). The SMOTE ratio barely matters (0.836-0.843 for 0.05-0.5).
+Isolation Forest does best on V1-V28 only (0.183 validation PR-AUC) and its result moves
+with column order, so it is unstable.
+
+### Thresholds from CV predictions and a cost matrix
+
+Thresholds are chosen on out-of-fold predictions for the 284 training frauds, assuming a
+missed fraud costs 25 times a false alarm (`cv_threshold_*.csv`, `cost_curve_ratio_25.png`).
+These were decided after the M2 test results, so the test numbers below are a second look at
+the test split, not a clean first evaluation.
+
+| Model, threshold | Precision | Recall | Fraud caught | False alarms | Cost (25:1) |
+|---|---|---|---|---|---|
+| RF + SMOTE, 0.5 | 0.947 | 0.758 | 72 / 95 | 4 | 579 |
+| RF + SMOTE, 0.30 (cost) | 0.792 | **0.800** | 76 / 95 | 20 | **495** |
+| LR, 0.015 (cost) | 0.497 | 0.789 | 75 / 95 | 76 | 576 |
+
+With the cost-based threshold RF reaches the 0.80 recall target.
+
+### Feature importance
+
+Permutation importance on validation puts V14 far ahead (PR-AUC drops 0.067 without it),
+then V3, V4, V10, V12. V17 is 2nd by impurity but only 12th by permutation, probably because
+it carries much the same signal as V14. The engineered features are 3.9% of RF impurity
+importance and the best of them (hour) is 17th by permutation, which matches the ablation.
+LR coefficients rank `hour_cos` and `amount_mean_3600s` near the top, but that comes from
+feature scaling, not real importance.
+
+### Error analysis
+
+At the 0.30 threshold RF misses 44 of the 284 training frauds (out-of-fold). The missed ones
+look like normal transactions: median V14 is -0.99 (caught: -7.3) and median V17 0.69
+(caught: -6.7). 40 of the 44 are also missed by LR, so the problem is the data, not one
+model. On test 19 frauds are missed, with a median amount of only 1.79.
+
+![Missed vs caught fraud on V14 and V17](results/figures/error_analysis_v14_v17.png)
+
+### Hypotheses
+
+- **H1** (RF + SMOTE beats LR): supported, significant at the default threshold.
+- **H2** (imbalance handling improves fraud detection): partly. Class weights and SMOTE move
+  the threshold but do not improve PR-AUC much; threshold choice matters more.
+- **H3** (Isolation Forest finds fraud without labels): weakly. It finds some, but is far
+  behind the supervised models.
+
+## Limitations
+
+- Only 95 test frauds, so one transaction moves recall by about 1 percentage point.
+- V1-V28 are anonymised PCA components, so the features cannot be explained in business terms.
+- The data covers two days from 2013; no check of drift over time.
+- The 25:1 cost ratio is an assumption, not a real bank figure.
 
 ## Repository structure
 
